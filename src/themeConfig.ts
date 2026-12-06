@@ -6,8 +6,8 @@ import {
 	ThemeStyle,
 } from './types';
 import {StyleSheet, useColorScheme, Appearance} from 'react-native';
-import {useMemo, useEffect} from 'react';
-import {useAtom, useAtomValue, atom, createStore} from 'jotai';
+import {useMemo} from 'react';
+import {useAtom, useAtomValue, atom, createStore, getDefaultStore} from 'jotai';
 import {createThemeModeAtom, ThemeMode} from './themeAtom';
 
 export function configureTheme<
@@ -75,12 +75,23 @@ export function configureTheme<
 		store.set(themeVersionAtom, currentVersion + 1);
 	}
 
-	// Track if initial appearance has been set
-	let isInitialAppearanceSet = false;
+	// Keep the native color scheme in sync with the theme mode. Subscribing here
+	// (once) covers the async load from storage and every later change,
+	// regardless of how many components use useThemeControl.
+	const defaultStore = getDefaultStore();
+	function applyColorScheme(mode: ThemeMode) {
+		Appearance.setColorScheme(mode === 'system' ? 'auto' : mode);
+	}
+	defaultStore.sub(themeModeAtom, () => {
+		// The value is a Promise while AsyncStorage is still loading
+		Promise.resolve(
+			defaultStore.get(themeModeAtom) as ThemeMode | Promise<ThemeMode>
+		).then(applyColorScheme);
+	});
 
 	// Create useThemeControl hook
 	function useThemeControl() {
-		const [themeMode, _setThemeMode] = useAtom<ThemeMode>(themeModeAtom);
+		const [themeMode, setThemeMode] = useAtom<ThemeMode>(themeModeAtom);
 
 		const systemScheme = useColorScheme();
 
@@ -91,28 +102,8 @@ export function configureTheme<
 			themeStyle = themeMode;
 		}
 
-		// Set Appearance only once on initial mount
-		useEffect(() => {
-			if (!isInitialAppearanceSet) {
-				const appearanceStyle = themeStyle === null ? 'auto' : themeStyle;
-				Appearance.setColorScheme(appearanceStyle);
-				isInitialAppearanceSet = true;
-			}
-		}, []);
-
-		// Wrapper around setThemeMode that also updates Appearance
-		const setThemeMode = (mode: ThemeMode) => {
-			_setThemeMode(mode);
-			// Calculate the resulting themeStyle
-			const resultingThemeStyle = mode === 'system' ? (systemScheme ?? 'auto') : mode;
-			Appearance.setColorScheme(resultingThemeStyle);
-		};
-
 		const resetThemeMode = () => {
-			const mode = initialMode || 'system';
-			_setThemeMode(mode);
-			const resultingThemeStyle = mode === 'system' ? (systemScheme ?? 'auto') : mode;
-			Appearance.setColorScheme(resultingThemeStyle);
+			setThemeMode(initialMode || 'system');
 		};
 
 		return {themeMode, setThemeMode, resetThemeMode, themeStyle};
