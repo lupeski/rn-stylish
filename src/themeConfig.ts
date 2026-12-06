@@ -5,8 +5,8 @@ import {
 	ThemedStylesHook,
 	ThemeStyle,
 } from './types';
-import {StyleSheet, useColorScheme} from 'react-native';
-import {useMemo} from 'react';
+import {StyleSheet, useColorScheme, Appearance} from 'react-native';
+import {useMemo, useEffect} from 'react';
 import {useAtom, useAtomValue, atom, createStore} from 'jotai';
 import {createThemeModeAtom, ThemeMode} from './themeAtom';
 
@@ -75,9 +75,12 @@ export function configureTheme<
 		store.set(themeVersionAtom, currentVersion + 1);
 	}
 
+	// Track if initial appearance has been set
+	let isInitialAppearanceSet = false;
+
 	// Create useThemeControl hook
 	function useThemeControl() {
-		const [themeMode, setThemeMode] = useAtom<ThemeMode>(themeModeAtom);
+		const [themeMode, _setThemeMode] = useAtom<ThemeMode>(themeModeAtom);
 
 		const systemScheme = useColorScheme();
 
@@ -88,8 +91,28 @@ export function configureTheme<
 			themeStyle = themeMode;
 		}
 
+		// Set Appearance only once on initial mount
+		useEffect(() => {
+			if (!isInitialAppearanceSet) {
+				const appearanceStyle = themeStyle === null ? 'auto' : themeStyle;
+				Appearance.setColorScheme(appearanceStyle);
+				isInitialAppearanceSet = true;
+			}
+		}, []);
+
+		// Wrapper around setThemeMode that also updates Appearance
+		const setThemeMode = (mode: ThemeMode) => {
+			_setThemeMode(mode);
+			// Calculate the resulting themeStyle
+			const resultingThemeStyle = mode === 'system' ? (systemScheme ?? 'auto') : mode;
+			Appearance.setColorScheme(resultingThemeStyle);
+		};
+
 		const resetThemeMode = () => {
-			setThemeMode(initialMode || 'system');
+			const mode = initialMode || 'system';
+			_setThemeMode(mode);
+			const resultingThemeStyle = mode === 'system' ? (systemScheme ?? 'auto') : mode;
+			Appearance.setColorScheme(resultingThemeStyle);
 		};
 
 		return {themeMode, setThemeMode, resetThemeMode, themeStyle};
